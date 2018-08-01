@@ -1,0 +1,964 @@
+=Links=
+* [https://maven.apache.org/plugins/maven-javadoc-plugin/javadoc-mojo.html Maven javadoc pugin]
+* [https://maven.apache.org/plugins/maven-source-plugin/ Maven source (publishing) plugin]
+* [https://maven.apache.org/maven-release/maven-release-plugin/ Maven release plugin]
+* [http://maven.apache.org/plugin-developers/cookbook/attach-source-javadoc-artifacts.html Maven cook book]
+* [https://maven.apache.org/plugins/maven-resources-plugin/examples/include-exclude.html Maven filesets]
+* [https://maven.apache.org/shared/file-management/fileset.html Maven fileset description]
+* [https://maven.apache.org/shared/file-management/examples/mojo.html fileset Java]
+
+= Goals=
+'''[G1]''' Migrate ModelAnt to Maven, so that 
+* it would be able to download its public components from public repositories this way facilitating its distribution.
+* it would manage all dependencies of the different configurations it will run in.
+* avoid non-standard Ant tasks and use standard / well-known interfaces, languages and tools. 
+* migrate away from ModelAnt ANT language to JAVA or well-known scripting languages used in Maven
+
+'''[G2]''' Publish ModelAnt in public binary repositories, so that it becomes available through standard distribution channels:
+* Simplify the interfaces of ModelAnt, so that it to be better accepted and used.
+* Spread the model-driven development through making ModelAnt simple and easy to use.
+
+==Short Term Goals==
+'''[G3]''' Migrate ModelAnt from UML 1.3 to UML 1.4
+
+==Long Term Goals==
+'''[G4]''' The ultimate goal is to allow ModelAnt to be integrated in other platforms like Eclipse, ArgoUML.
+
+'''[G5]''' Direct the development to an architecture where:
+* the ModelAnt components are OSGi bundles in Eclipse Equinox platform, thus being able to be deployed in Eclipse
+* the dependencies between the bundles of ModelAnt are resolved ..... '''TODO''' DEFINE IT
+* the Maven integration is through a plugin that:
+** runs the OSGi container
+** runs ModelAnt in it
+** calls the services for model access, just adapting them to Maven.
+Then, the integration with Eclipse would be just to run the same plugins in the Eclipse's Equinox instance and provide a plugin for GUI integration of the services with Eclipse.
+
+In order to allow provisioning through OBR (OSGi Bundle Repository) of OSGi bundles:
+* download the Nexus OBR plugin (https://books.sonatype.com/nexus-book/reference/osgi-sect-intro.html)
+* unzip it in C:\Java\nexus-3.5.0-02-win64\nexus-3.5.0-02\system\com\sonatype\nexus\plugins as nexus-obr-plugin\version
+* restart
+* define
+
+= Naming =
+
+ModelAnt is no more related to Ant. Change its name to:
+* Arachne - https://en.wikipedia.org/wiki/Arachne - going through the web of components, browsing the web of the model and producing amazing outputs
+
+= Architecture =
+
+'''[A1]''' Modelant provides a set of Maven plugins to generate the specific artifacts of another (target) project like:
+* a plugin to generate the domain classes
+* a plugin to generate POJO
+* a plugin to generate the persistence tier
+* a plugin to generate Modelant JMI API component for a new metamodel
+Then a script to generate the artifacts for a specific project should be a combination of plugins running in a common environment, provided by the common ModelAnt core, utils, repository, API and loaded metamodel and model(s).
+
+'''[A2]''' The Maven project for ModelAnt sets dependencies between the project's modules. If the execution environment would be Maven through Maven plugins, they would use the same dependencies. Then, organize ModelAnt as a set of plugins to call the contents of the dependencies behind the scenes, '''assuming''' that the separate Maven plugins will share the classpath and the dependent components in it.
+
+'''[A3]''' In the long run the migration of ModelAnt to Maven would be just a migration for itself. It does not bring better knowledge of the platforms - it is just another experience with IoC (Plexus) and dependency tracking and spending time in Maven's internals. Maven is closed by itself, so the integration of ModelAnt in anything else would require new migration efforts. 
+
+;Note:Reading the [https://books.sonatype.com/mcookbook/reference/index.html documentation of Nexus] I see that the OSGi platform is started as a separate process, so that any communication with it would require developing web services in OSGi and their client(s) in Maven. This seems to be a big leap to make. Thus, in order to have quickly the needed result, migrate ModelAnt to Maven as plugins '''[A3]'''.
+
+'''[A4]''' Organize every module of ModelAnt as Maven projects/modules with unified module names:
+* '''<module name>''' - the Maven project containing the module's artifacts, namely:
+** '''api''' (API) module only with:
+*** the '''interfaces''' the actual module to implement
+*** a Factory class:
+**** named '''&lt;Interface Name&gt;Factory'''
+**** providing '''construct''' method(s), that use the idiom to load (and probably make Singleton or cache) an instance of the implementation (see below)
+** '''impl''' (implementation) module that:
+*** '''implements''' the API interfaces
+*** publishes the implementations as services, as of [https://docs.oracle.com/javase/6/docs/api/java/util/ServiceLoader.html Java standard Service Loader] mechanism:
+**** for each implemented service interface 
+***** define a file '''src\resources\META-INF\services\<interface name>'''
+***** the contents of the file is the qualified name of the implementation class
+***** this allows the ServiceLoader class (and the API's factory class) instantiate the concrete implementation
+*** any client of the service uses the :
+** '''maven''' (contains Maven plugins, archetypes, other artifacts as sub-modules) module which:
+*** binds each MOJO as a Maven goal to a phase of the maven lifecycle 
+*** translates its participation in a phase as an event of ModelAnt
+*** communicates only with the published services, provided by Plexus
+*** when the module is a maven plugin, its tests are
+**** unit tests
+***** defined in '''test\java''' directory
+**** integration tests
+***** defined in '''test\maven''' directory, where each test is in a dedicated '''<test name>''' sub-directory, containing its '''pom.xml''', as of [C4] below.
+***** using the plugins already published in the local host's repository<br/>NOTE: The practice applied by '''maven-invoker-plugin''' to use a copy in a temporary local repository copy is considered as really complicating the testing and debugging, therefore it is avoided.
+** '''test''' module that:
+*** does black-box, '''integration testing''' of the module, its sub-modules and the other required modules (dependencies) through module's public interfaces
+*** actually specifies the API and any of its implementations through executable tests
+
+'''[A5]''' Unit tests: 
+* The module's '''unit tests''' are included in the module's project itself in '''test''' directory
+
+'''[A6]''' The modules of ModelAnt are either common or metamodel-specific ones. The metamodel-specific modules are separate in a '''<metamodel>''' module name to form a set of sub-modules, easy to compare with the sub-modules set for other metamodels.
+
+'''[A7]''' Let all modelant modules are collected in the '''\module''' directory in order to keep the modelant root directory small and not mix other directories with the modules. This provides a clean structure of the root project. The '''module''' directory contains all modules of ModelAnt in contrast to the Maven default directories structure that holds the modules in the root directory.
+
+'''[A8]''' The following is the structure of ModelAnt 3.1.0 as tiers:
+* repository
+* core
+* template
+* mof14
+* uml13 
+* uml14
+* conversion
+
+'''[A9]''' ModelAnt provides a common logic to the '''UML 1.4''' metamodel + '''DI 1.0''' (TODO: check!), as these are completed standards. Any other model for processing in ModelAnt must pass a '''<metamodel>-to-UML 1.4''' transformation.
+
+'''[A10]''' The '''core''' module of ModelAnt provides the model- and metamodel transformation mechanism. 
+
+'''[A11]''' Every '''metamodel''' supported in ModelAnt:
+* employs the '''core''' module to set up a transformation from it to UML 1.4, as of [A9]
+* publishes the transformation as a Maven plugin, which could be employed to transform the model to UML 1.4 in a phase 
+** after the model load<br/>and
+** before the model's processing
+
+'''[A12]''' The '''root pom.xml''' uses:
+* '''<dependencyManagement>''' element to define the components' versions, so that the projects refer the dependencies just with group and artifact id
+* '''<pluginManagement>''' element to define the plugins' versions and setup parameters, so that the projects refer the locally used plugins just with group and artifact id and possibly override some parameters.
+
+=Conventions=
+Elicited conventions and lessons learned
+
+==GAV Coordinates==
+'''[C1]''' All components of ModelAnt have the same group name '''net.mdatools'''
+
+'''[C2]''' Each component of ModelAnt has its artifact ID as a path starting form '''modelant'''
+
+'''[C3]''' The versioning is semantic '''<major>.<minor>.<patch>''' starting from 3 major version, as ModelAnt / Maven is a completely new version of ModelAnt 2.x
+
+==Directories==
+'''[C4]''' Even though ModelAnt is migrated Maven, I decide not to follow the "Maven standard" directories structure in terms:
+* "main" is no more alternative/opposition of "test" directory name
+* all languages are treated equally
+* '''src\<language>''' directory contains the source code in the corresponding language:
+** java
+** model
+** template
+** ...
+* '''src\resources''' directory contains the resources to be included directly in the result artifact
+* '''test\<language>''' directory contains the source code in the corresponding language:
+** java
+** maven (see [A5]) containing
+*** '''settings.xml''' for the test build to initiate
+*** '''<test/issue id>''' directory - contains the test project contents, including the '''pom.xml''' of the project
+** ...
+* '''test\resources''' directory contains the test resources to be included directly in the test artifact
+* any components are published in the Maven repositories, thus no '''lib''' directory is needed. In case components / libraries cannot be found in any public repository, extract them as modules and define their POM to export them in a public repositories.
+
+==Maven Plugins / Mojo==
+'''[C5]'''  Name the Mojo class '''<Operation name>Mojo extends AbstractMojo'''. Always use the javadoc style of Mojo annotation as follows:
+  /**
+   * ...
+   * @goal <goal name of this mojo>
+   * @phase <the default phase to bind it in>
+   * @execute phase="<the same phase to bind it in>"
+   * @author Rusi Popov
+   */
+  public class <Purpose of this Mojo>Mojo extends CompilationContext ...
+
+'''[C5.1]'''  Always use the javadoc style of Mojo annotation for parameters:
+  /**
+   * The file to produce
+   * @parameter
+   * @required
+   */
+  private File targetFile;
+
+  /**
+   * Selection of all ModelAnt Templates below sourceDirectory
+   * @parameter
+   */
+  private FileSet fileSet;
+
+  /**
+   * Where to generate the API sources
+   *
+   * @parameter property="project.build.sourceDirectory"
+   * @required
+   */
+  private File sourceDirectory;
+
+  /**
+   * Where the work files are located
+   *
+   * @parameter property="project.build.directory"
+   * @required
+   */
+  private File workDirectory;
+
+'''[C5.2]'''  Mojo logging - use the Maven-provided logging mechanism:
+  getLog().warn("warning...");
+  ...
+  if (getLog().isDebugEnabled()) {
+    getLog().debug("debug...");
+  }
+
+  
+'''[C6]''' When including the mojo in artifacts generated by ModelAnt, refer both the goal name and execution phase (no matter the phase has a default) to make the binding explicit. Then anyone else would not need to read the Mojo to identify when it is activated:
+  <executions>
+    <execution>
+      <phase>generate-sources</phase>
+      <goals>
+        <goal>generate-model-api</goal>
+      </goals>
+      <configuration>
+        <metamodelFile>${metamodelUrl}</metamodelFile>
+      </configuration>
+    </execution>
+  </executions>            
+
+'''[C7]''' When including the Mojo in '''manually written''' artifacts it is enough to provide just the goal name (the phase is by default, no need of <id>,..):
+  <executions>
+    <execution>
+      <goals>
+        <goal>compile-templates</goal>
+      </goals>
+    </execution>
+  </executions>
+Maven will use the default phase from the class' annotation to bind the plugin in [http://maven.apache.org/guides/mini/guide-configuring-plugins.html#Mapping_Complex_Objects Mapping Complex Objects in Maven]
+
+'''[C8]''' Testing the plugin uses the https://maven.apache.org/plugins/maven-invoker-plugin plugin defined in the '''maven-plugin''' profile, where:
+* '''test/maven''' directory contains
+** settings.xml
+** '''<issue id>''' directory contains
+*** pom.xml where 
+*** the current artifact version is referred as '''@project.version@'''
+*** the current version of the parent pom is referred as '''@project.parent.version@'''
+
+'''[C9]''' When publishing/distributing ModelAnt, publish the source code and javadoc too. This will support the further development based on those components and IDE integration:
+* https://maven.apache.org/plugin-developers/cookbook/attach-source-javadoc-artifacts.html
+* Verify the generated documentation, according to https://maven.apache.org/plugin-developers/plugin-documenting.html<br/>The maven-docck-plugin can be run:
+  mvn docck:check
+
+==Best Practices==
+'''[C10]''' Integrate the unit tests in the development (implementation) project, whereas the API project does not provide any tests. This way the API can be compiled first and independently of the implementation(s), avoiding cyclic dependencies and monolith development.
+
+'''[C11]''' Extract an '''integration test''' project, consisting only of the '''API test code''', with all needed dependencies and (default) implementations. There is no need of other than test/java directory.
+
+==Naming Convention==
+'''[C20]''' For each language supported (i.e. metamodel), there are:
+* Maven project with artifact ID: '''modelant.<language name>.metamodel'''
+* The Maven project consists of the package: '''net.mdatools.modelant.<language name>.metamodel'''
+* The package contains:
+** Model factory, named: '''<language>ModelFactory''', extending BaseModelFactory
+** Operation to print any elements of models in that language (metamodel), named: '''Print<language>ModelElement'''
+** Operation to compare models in that language, named: '''Compare<language>Models'''
+'''[C21]'''  Functions and Operations naming convention: '''<Verb>[<adjective><direct object>]'''
+
+'''[C22]'''  Selectors naming convention: '''Select[<adjective>]<direct object>''' as a special case of Function
+
+==Maven Conventions==
+'''[C30]''' The root Maven POM.xml defines the profiles to compile / build the artifacts in the whole project set. The activation of the profiles though, due to some Maven specifics, cannot be based on contents of the POM.xml itself, then the activation of the Maven profile will be based on the presence of file named like:
+  profile.<profile name>
+
+Examples:
+  profile.maven-plugin - activates the maven-plugin profile for the artifact to build
+
+'''[C31]''' As of [A5], the maven plugin profile includes the mechanism '''maven-invoker-plugin''' to test  the maven plugins. See: https://maven.apache.org/plugin-developers/plugin-testing.html
+
+'''[C32]''' As of https://maven.apache.org/pom.html#Dependencies when referring the JAVA platform tools as '''dependencies''' (not published as Maven artifacts) use:
+* '''system''' scope
+* '''systemPath''' defined through an '''explicitly set property''' or Java '''system property''' (like ${java.home}), but '''not''' as an environmental one, as env.XYZ may not  exist by the moment of running.
+Example:
+    <dependency>
+      <groupId>java.tools</groupId>
+      <artifactId>dt</artifactId>
+      <version>1.8</version>
+      <scope>'''system'''</scope>
+      <systemPath>'''${java.home}'''/../lib/tools.jar</systemPath>
+    </dependency>
+;Note: This definition causes problems under Eclipse with default setup with default Java setup under Windows, because of the spaces in the path. Therefore apply the [[Modelant - migration to maven#Eclipse_Setup_Procedure_for_Windows|Eclipse Setup Procedure for Windows]]
+
+= Implementation =
+List the migration/implementation details of each module of ModelAnt
+
+== Repository ==
+The '''repository''' component of ModelAnt 2.25 is migrated as follows:
+* '''api''' module with the interfaces of the Repository module
+* '''impl''' module with the implementation of the API, following [A4]
+* '''maven''' module with:
+** a maven archetype modelant.repository.maven.archetype 3.1.0 to generate the directories structure and files of the target maven project:
+*** provide a pom.xml stating:
+**** the plugin needed to generate the sources as part of the build
+**** the dependencies needed to compile the API sources
+*** compile and install the model API<br/>NOTE: As the maven archetypes '''do not provide working''' mechanism for post-processing (archetype-post-generate.groovy), the generation of the API source will be just the first phase of the generated POM (generate sources) through a corresponding plugin<br/>
+** a plugin to generate the API for a metamodel, set up in a POM
+*** parameters:
+**** metamodelUrl - where to load the metamodel from
+**** sourceDirectory - where to generate the API sources
+**** workDirectory - where to keep the work / temp files
+
+===Usage===
+* The implementation of the Metamodel Repository should provide the class name of its implementation in the file:
+  META-INF/services/net.mdatools.modelant.repository.api.ModelRepository
+* Provide the Metamodel Repository implementation as a dependency in the classpath of the implementation.
+  boolean commit;
+   
+  modelRepository = ModelRepositoryFactory.construct(storage file);
+  try {
+    modelRepository.beginTransaction();
+    try {
+     
+      manipulate
+    
+      commit = true;
+    } catch (Exception ex) { // rollback
+      commit = false;
+    } finally {
+      modelRepository.endTransaction(commit);
+    }
+  } finally {
+    modelRepository.shutdown()
+  }
+* The implementation of the Metamodel (factory) should provide the class name of its implementation in the file:
+  META-INF/services/net.mdatools.modelant.repository.spi.ModelFactorySetup
+* The implementation of the Metamodel should implement the '''net.mdatools.modelant.repository.spi.ModelFactorySetup''' interface. This way any metamodels should provide at least a minimum functionality defined by the ModelFactory interface.
+* Provide the Metamodel Repository implementation as a dependency in the classpath of the implementation.
+
+===Compilation Dependencies===
+ <dependencies>
+   <dependency>
+     <groupId>net.mdatools</groupId>
+     <artifactId>modelant.reposotory.api</artifactId>
+     <version>3.1.1-SNAPSHOT</version>
+   </dependency>
+ </dependencies>
+
+===Execution Dependencies===
+ <dependencies>
+   <dependency>
+     <groupId>net.mdatools</groupId>
+     <artifactId>modelant.reposotory.impl</artifactId>
+     <version>3.1.1-SNAPSHOT</version>
+   </dependency>
+ </dependencies>
+
+===Generate a metamodel API===
+* In a parent directory create a new project with the artifact: 
+ mvn archetype:generate -DarchetypeGroupId=net.mdatools -DarchetypeArtifactId=modelant.repository.maven.archetype -DarchetypeVersion=3.1.0 -DarchetypeCatalog=local -DmetamodelUrl=path-to-the-metamodel
+
+* Build the newly created project with
+ mvn clean install
+
+==Core==
+'''[A12]''' The '''ModelRepository''' allows locating the different metamodel factories, this way supporting the load of models in different languages. Example:
+  ModelRepository repository;
+  ModelFactory modelFactory;
+  RefPackage modelExtent;  
+  ...
+  repository = ModelRepositoryFactory.construct(workDirectory);
+  modelFactory = repository.'''loadMetamodel("UML13");'''
+  modelExtent = modelFactory.instantiate("model extent name");  
+  repository.readIntoExtent(modelExtent, "model file path" );
+    or
+  modelFactory.readExtent(modelExtent, new File("model file path"));
+  ...
+  modelFactory.writeExtent(modelExtent, new File("model file path"));
+
+===Query Models===
+The '''core''' package provides the '''Select''' interface, whose implementations are queries over the contents of a model repository.  
+
+===Compare Models===
+It turned out that:
+* the implemented model comparison algorithm compares the UML 1.3 models very well, so the following models matching criteria are enough:
+** net.mdatools.modelant.core.api.match.MatchingCriteria.NAME_AND_NAMESPACE_MATCH
+** net.mdatools.modelant.core.api.match.MatchingCriteria.NAME_MATCH
+* the comparison of MOF models (metamodels) requires skipping / disregarding some fields, like '''qualifiedName''' derived attribute:
+** the comparison requires specifying attributes and associations to exclude from the exact match comparison 
+* Added explicit interface net.mdatools.modelant.core.api.diff.Export for exporting the results of models comparison (instances of net.mdatools.modelant.core.api.diff.ModelComparisonResult):
+** Provided a default export mechanism - the net.mdatools.modelant.core.operation.model.ModelComparisonResultImpl.toString() method
+** Provided a structured text export mechanism - net.mdatools.modelant.core.operation.model.export.StructuredTextExport which exports the contents in a JSON-like structure
+** The model comparison result combines the added (deleted) model elements, considering their nesting, defined  in the matching criteria, so that added (deleted) are indicated the whole composites, instead of reporting  their parts.
+
+Use the CompareModels operation:
+  // compare the models without a priori known correspondence
+  compare = new CompareModels( MatchingCriteria.NAME_MATCH,
+                               MatchingCriteria.NONE,
+                               ConsideredEqual.toList( new HashMap<>() ),
+                               sourceModel );
+  comparisonResult = compare.execute( targetModel );
+
+===Copy Model===
+Example:
+  copy = new CopyModel( sourceModel );
+  correspondence = copy.execute( targetModel );
+
+===Copy a Model from Metamodel X to Metamodel Y===
+Example:
+  copy = new CopyToMetaModel( sourceModel, metamodelMapping );
+  correspondence = copy.execute( targetModel );
+
+Actually Copy Model is a CopyToMetaModel with IDENTITY transformation of the metamodel.
+
+===Compilation Dependencies===
+Project dependencies:
+  <dependencies>  
+    <dependency>
+      <groupId>net.mdatools</groupId>
+      <artifactId>modelant.repository.api</artifactId>
+      <version>3.1.0-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <groupId>net.mdatools</groupId>
+      <artifactId>modelant.core.api</artifactId>
+      <version>3.1.0-SNAPSHOT</version>
+    </dependency>    
+  </dependencies>  
+
+===Execution Dependencies===
+Project dependencies:
+  <dependencies>  
+    <dependency>
+      <groupId>net.mdatools</groupId>
+      <artifactId>modelant.repository.impl</artifactId>
+      <version>3.1.0-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <groupId>net.mdatools</groupId>
+      <artifactId>modelant.core.impl</artifactId>
+      <version>3.1.0-SNAPSHOT</version>
+    </dependency>    
+  </dependencies>
+
+==MOF 1.4==
+
+===Usage===
+Even though, the metamodel of MOF 1.4 is built in the Repository, there is still a way to treat MOF metamodels as models and them explicitly using the common mechanisms of Modelant:
+
+  modelFactory = modelRepository.initialize("MOF14");
+  model = modelFactory.instantiate("model extent name");
+  ... 
+  modelRepository.readIntoExtent(model, "model file path");
+    or
+  modelFactory.readModel(model, "model file path");
+
+When processing MOF metamodels (which are models, written in MOF 1.4), then use the pattern:
+
+  sourceExtent = repository.constructMofExtent( "SOURCE" );
+  repository.readIntoExtent( sourceExtent, sourceMetamodel );
+
+For example, when comparing two metamodels:
+  repository.readIntoExtent( sourceExtent, sourceMetamodel );
+  repository.readIntoExtent( targetExtent, targetMetamodel );
+  compare = new CompareMof14Models(bindings, sourceExtent);
+  result = compare.execute( targetExtent );
+
+===Maven Plugin: Compare MOF 1.4 Metamodels===
+Usage:
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>net.mdatools</groupId>
+        <artifactId>modelant.mof14.maven.plugin</artifactId>
+        <version>${revision}</version>
+        <executions>
+          <execution>
+            <phase>compile</phase>
+            <goals>
+              <goal>compare-metamodels</goal>
+            </goals>
+            <configuration>
+              <sourceMetamodel>...</sourceMetamodel>
+              <targetMetamodel>...</targetMetamodel>
+              <equals>
+                <equal>
+                   <source>Foundation::Data_Types</source>
+                   <target>Data_Types</target>
+                </equal>
+                ...
+                <export implementation="net.mdatools.modelant.core.operation.model.export.StructuredTextExport"/>
+              </equals>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+where:
+;sourceMetamodel: refers the XMI file of the definition of the metamodel, considered as old/previous version/source in the comparison
+;targetMetamodel: refers the XMI file of the definition of the metamodel, considered as new/current version/target in the comparison
+;equals: a list of externally defined mathed elements, overriding the uniform comparison rules
+;equal: defines a single match of a set of source metamodel elements to a set of target metamodel elements, that should be considered equal, overriding the comparison rules
+;source: the qualified name of an element in the source metamodel, in the format: &lt;owner name&gt;{::&lt;owner name&gt;}::&lt;element name&gt;
+;target: the qualified name of an element in the target metamodel, in the format: &lt;owner name&gt;{::&lt;owner name&gt;}::&lt;element name&gt;
+;export: Define the mechanism to export the results of the models comparison. The default implementation uses its toString(). Alternative:
+  <export implementation="net.mdatools.modelant.core.operation.model.export.StructuredTextExport"/>
+It exports the text in a JSON-like format, suitable for collapsing/expanding and manual analysis.
+
+==UML 1.3==
+===API and Metamodel Usage===
+* Load a UML 1.3 model
+
+  repository = ModelRepositoryFactory.construct(workDirectory);
+  modelFactory = repository.loadMetamodel("UML13");
+  modelExtent = modelFactory.instantiate("model extent name");
+  repository.readIntoExtent(modelExtent, "model file path" );
+    or
+  modelFactory.readModel(modelExtent, "model file path");
+
+===Convert a DTD to XSD===
+  TODO
+
+===Reverse engineering of XSD to UML 1.3 model===
+  <plugin>
+    <groupId>net.mdatools</groupId>
+    <artifactId>modelant.uml13.maven.plugin</artifactId>
+    <version>3.2.0</version>
+    <executions>
+      <execution>
+        <phase>compile</phase>
+        <goals>
+          <goal>reverseEngineerXsdInUml13</goal>
+        </goals>
+        <configuration>
+          <schemaFile>...</schemaFile>
+          <outputFile>...</outputFile>
+        </configuration>
+      </execution>
+    </executions>
+  </plugin>
+
+where:
+;schemaFile: The schema file to reverse engineer.
+;outputFile: The name of the file where to export the produced UML 1.3 model in XMI 1.2 format
+
+NOTE: The used '''compile''' phase is recommended only. Any other phase would work too.
+
+===Reverse engineer a database schema to UML 1.3 model===
+  <plugin>
+    <groupId>net.mdatools</groupId>
+    <artifactId>modelant.uml13.maven.plugin</artifactId>
+    <version>3.2.0</version>
+    <executions>
+      <execution>
+        <phase>compile</phase>
+        <goals>
+          <goal>reverseEngineerDatabaseInUml13</goal>
+        </goals>
+        <configuration>
+          <driver>...</driver>
+          <url>...</url>
+          <user>...</user>
+          <password>...</password>
+          <schema>...</schema>
+          <outputFile>...</outputFile>
+        </configuration>
+      </execution>
+    </executions>
+  </plugin>
+
+where:
+;driver: The java class name of the database driver to connect the database. The .jar with that class file should be provided as a dependency of this plugin
+;outputFile: The name of the file where to export the produced UML 1.3 model in XMI 1.2 format
+;password: Database user's password
+;schema: Database schema to reverse engineer
+;url: Database driver-specific URL
+;user: Database user to connect the database
+;workDir: The directory where to store the repository files
+;outputFile: The name of the file where to export the produced UML 1.3 model in XMI 1.2 format
+
+NOTE: The used '''compile''' phase is recommended only. Any other phase would work too.
+
+===Reverse engineer Java sources to UML 1.3 model===
+  <plugin>
+    <groupId>net.mdatools</groupId>
+    <artifactId>modelant.uml13.maven.javauml</artifactId>
+    <version>3.2.0</version>        
+    <executions>
+      <execution>
+        <phase>compile</phase>
+        <goals>
+          <goal>reverseEngineerJavaInUml13</goal>
+        </goals>
+        <configuration>
+          <sourcepath>...</sourcepath>
+          <outputDirectory>...</outputDirectory>
+          <includeDependencySources>false</includeDependencySources>
+          <includeTransitiveDependencySources>false</includeTransitiveDependencySources>
+          <debug>true</debug>
+          <verbose>true</verbose>              
+        </configuration>
+      </execution>
+    </executions>
+  </plugin>
+
+;sourcepath: The source paths where the subpackages are located. The sourcepath can contain multiple paths by separating them with a colon (:) or a semi-colon (;).
+;outputDirectory: The destination directory where to store the generated model file.
+
+All parameters are listed with 
+  mvn help:describe -Dplugin=net.mdatools:modelant.uml13.maven.javauml:3.3.0 -Ddetail
+
+NOTE: The compile phase is set by default, so in <execution> we overwrite it.
+
+==UML 1.4==
+===Usage===
+* Load a UML 1.4 model
+  repository = ModelRepositoryFactory.construct(workDirectory);
+  modelFactory = repository.loadMetamodel("UML14");
+  modelExtent = modelFactory.instantiate("model extent name");
+  repository.readIntoExtent(modelExtent, "model file path" );
+    or
+  modelFactory.readModel(modelExtent, "model file path");
+
+== Template Engine ==
+The '''template''' component of ModelAnt 2.25 is migrated as follows:
+* '''api''' module with the interfaces of the Repository module
+* '''impl''' module with the implementation of the API, following [A4]
+* '''maven''' module with:
+** a plugin to compile the templates from the source directory, set up in a POM
+** a maven archetype modelant.template.maven.archetype 3.1.0 to generate the directories structure and files of the target maven project:
+*** provide a pom.xml stating:
+**** the plugin needed to generate the sources as part of the build
+**** the dependencies needed to compile the API sources
+*** compile and install the templates context <br/>NOTE: As the maven archetypes '''do not provide working''' mechanism for post-processing (archetype-post-generate.groovy), the generation of the API source will be just the first phase of the generated POM (generate sources) through a corresponding plugin<br/>
+* The encoding defined in the Template Context is only the encoding of the template files, whereas the generated Java files are in UTF-8
+
+===Usage===
+As of the convention above:
+* Construct the Template Engine Factory to instantiate a Template Engine:
+  engine = TemplateEngineFactory.constructEngine(templateCompilationContext)
+* Lookup the Template Engine after its instantiation, as many times as needed:
+  engine = TemplateEngineFactory.getEngine(templateCompilationContext)
+* Use the Template Engine to render an object by naming a template
+  engine.render(targetFile, targetObject, templateName, bindings)
+* Within a template render another object:
+  engine.render(targetObject, templateName, context)
+
+===Template Syntax===
+The templates are stored in files with '''.jsp''' extension in order to reuse existing JSP editors with syntax highlight and additional support in JSP authoring.
+
+The template consists of '''template element'''s, which are:
+* text to generate in to the output
+* scriptlet expressions to provide the dynamic content in the text. These are standard JSP scriptlet expressions:
+  scriptlet-expression = "<%=" java-expression "%>"
+  java-expression = standard expression in Java
+    
+  Translated to Java as expressions in the place they are used
+* scriptlets to calculate the dynamic content or control the rendering of the nested template elements. These are standard JSP scriptlets:
+  scriptlet-expression = "<%" java-statement "%>"
+  java-statement = java-fragment {"%>" template-element* "<%" java-fragment} 
+    
+  Translated to Java as composition of the java-fragments and the translations of the nested template-elements.
+  Expected to form standard Java statements.
+* scriptlet comments. These are comments in the template. They cannot be nested:
+  scriptlet-comment = "<%--" text "--%>"
+   
+  Translated to Java as comments between /* and */.
+* scriptlet imports. These are standard java import declarations:
+  scriptlet-import = "<%@" java-import-declaration* "%>"
+   
+  Translated to Java as contents between the package declaration and the class declaration. 
+  Usually these are just import declarations, but additional java comments also could be added.
+* The template renders (wraps) an instance of a specific class. The qualified class name of the wrapped class or interface is identified by the names of the nested directories, relative to the template root directory, by concatenating them, separated by dotc "." (i.e. the dots replace the directories separators "/" or "\"). For example:
+  java/lang/String/hello.jsp is a template rendering instances of java.lang.String
+  java/util/ArrayList/world.jsp is a template rendering instances of java.util.ArrayList
+
+===Project Directories===
+According to the ModelAnt conventions for Maven, the templates are located in<br/>'''/src/template''' project directory
+
+===Template Compilation Context===
+The Template Compilation Context provides:
+;encoding: the common for all templates in the context encoding used when storing them as files and to produce the output text in.
+;template source directory: the root directory, relatively which the templates' directories and files are located.<br/>Default: '''${project.build.sourceDirectory}/../template'''
+;java directory: the root directory where to translate the template to temporary java files.<br/>Default: '''${project.build.directory}/java'''
+;class directory: the root directory where to compile the java files the templates are translated to.<br/>Default: '''${project.build.outputDirectory}'''
+;unique name: a unique name of this template context among all other contexts used simultaneously.
+;keepGenerated: indicates if the translation of the template to java should be kept (true) for review, instead of being deleted after the compilation (false)<br/>Default: '''false'''
+;compileForDebug: indicates if the compilation of the template should include debug data (true) in the produced class.<br/>Default: '''false'''
+
+Any use of the ModelAnt Templates, either within ModelAnt or standalone, should use the following dependencies:
+===Compilation Dependencies===
+  <dependencies>
+    <dependency>
+      <groupId>net.mdatools</groupId>
+      <artifactId>modelant.template.api</artifactId>
+      <version>3.1.1-SNAPSHOT</version>
+    </dependency>
+  </dependencies>
+
+===Execution Dependencies===
+  <dependencies>
+    <dependency>
+      <groupId>net.mdatools</groupId>
+      <artifactId>modelant.template.impl</artifactId>
+      <version>3.1.1-SNAPSHOT</version>
+    </dependency>
+  </dependencies>
+
+The protocol to use ModelAnt Templates in code is: 
+[[Modelant - migration to maven#Protocol]]
+
+
+== Conversion ==
+The '''conversion''' modules treat the specific model conversions between different metamodels, effectively translating the models in one modeling language to other modeling languages.
+
+=== Conversion of UML 1.3 models to UML 1.4 models ===
+Decisions:
+* the deleted in UML 1.4 Reference '''Foundation::Extension_Mechanisms::Stereotype::extendedElement''' is compensated by the added in UML 1.4 Reference '''Core::ModelElement::stereotype''' which actually reverses the navigability of the ModelElement-to-Stereotype association '''A_stereotype_extendedElement''' from Stereotype->ModelElement in UML 1.3 to ModelElement->Stereotype in UML 1.4
+** the deleted references will not be used in the conversion from UML 1.3 to UML 1.4, thus it is not mapped
+** the added reference will not be used in the converion
+** the ModelElement and Stereotype classes will be associated when converting the '''A_stereotype_extendedElement''' association and binding it to the associated instances
+* the added in UML 1.4 Reference '''Core::ModelElement::taggedValue''' actually makes the association '''A_modelElement_taggedValue''' ModelElement<-TaggedValue in UML 1.3 bi-directional in UML 1.4.
+* the deleted in UML 1.4 reference '''Foundation::Core::Operation::method''' converts the bi-directional association in UML 1.3 '''A_specification_method''' to uni-directional association Method->Operation.
+* the deleted in UML 1.4 reference '''Foundation::Core::ModelElement::supplierDependency''' makes the bi-directional in UML 1.3 association '''A_supplier_supplierDependency''' (ModelElement (as supplier)-> Dependency (as supplierDependency) to uni-directional Dependency -> ModelElement (as dependency).
+* the deleted in UML 1.4 reference '''Foundation::Core::ModelElement::presentation''' makes the bi-directional association '''A_presentation_subject''' from ModelElement (as subject) to PresentationElement (as presentaton) into uni-directional association PresentationElement -> ModelElement (as subject) 
+* the deleted in UML 1.4 reference '''Foundation::Core::ModelElement::elementResidence''' makes the bi-directional association '''A_resident_elementResidence''' from ModelElement (as resident) to ElementResidence (as elementResidence) unidirectional ElementResidence to ModelElement (as resident).
+* the deleted in UML 1.4 reference '''Foundation::Core::GeneralizableElement::specialization''' makes the bi-directional association '''A_parent_specialization''' from GeneralizableElement (as parent) to Generalization (as specialization) to unidirectional Generalization (as specialization) -> GerealizableElement (as parent).
+* the deleted in UML 1.4 reference '''Behavioral_Elements::Use_Cases::ExtensionPoint::extend''' makes the bi-directional association '''A_extensionPoint_extend''' from Extend (as extend) to ExtensionPoint (as extensionPoint) to uni-directional association Extend -> ExtensionPoint (as extensionPoint).
+* the deleted in UML 1.4 reference '''Behavioral_Elements::State_Machines::Transition::state''' makes the bi-directional association '''A_state_internalTransition''' State (state)-Transition(internalTransition) unidirectional  State -> Transition(internalTransition).
+*  the deleted in UML 1.4 reference '''Behavioral_Elements::State_Machines::Event::transition''' makes the bi-directional association '''A_transition_trigger''': Transition(transition)-Even(trigger) unidirectional Transition -> Even(trigger)
+*  the deleted in UML 1.4 reference '''Behavioral_Elements::State_Machines::Event::state''' makes the bi-directional association '''A_state_deferrableEvent''': State(state)-Event(deferrableEvent) unidirectional State->Event(deferrableEvent) 
+*  the deleted in UML 1.4 reference '''Behavioral_Elements::Common_Behavior::Signal::sendAction''' makes the bi-directional association '''A_signal_sendAction''': SendAction(sendAction)-Signal(signal) unidirectional SendAction->Signal(signal)
+*  the deleted in UML 1.4 reference '''Behavioral_Elements::Common_Behavior::Signal::reception''' makes the bi-directional association '''A_signal_reception''': Signal(signal)-Reception(reception) unidirectional Reception->Signal(signal)
+*  the deleted in UML 1.4 reference '''Behavioral_Elements::Common_Behavior::Signal::context''' makes the bi-directional association '''A_context_raisedSignal''': BehavioralFeature(context)-Signal(raisedSignal) unidirectional BehavioralFeature->Signal(raisedSignal)
+*  the deleted in UML 1.4 reference '''Behavioral_Elements::Common_Behavior::Link::stimulus''' makes the bi-directional association '''A_stimulus_communicationLink''' unidirectional 
+*  the deleted in UML 1.4 reference '''Behavioral_Elements::Common_Behavior::Instance::attributeLink''' makes the bi-directional association '''A_attributeLink_attribute''' unidirectional 
+*  the deleted in UML 1.4 reference '''Behavioral_Elements::Common_Behavior::Instance::attributeLink''' makes the bi-directional association '''A_attributeLink_value''': AttributeLink(attributeLink)-Instance(value) unidirectional AttributeLink->Instance(value)
+*  the deleted in UML 1.4 reference '''Behavioral_Elements::Common_Behavior::Action::stimulus''' makes the bi-directional association '''A_dispatchAction_stimulus''': Action(dispatchAction)-Stimulus(stimulus) unidirectional Stimulus->Action(dispatchAction)
+* The UML 1.3 association '''A_behavior_context''' becomes uni-directional 
+* The UML 1.3 association '''A_modelElement_elementImport''' is replaced with the UML 1.4 association '''A_importedElement_elementImport''' 
+* The UML 1.3 association '''A_collaboration_representedClassifier''' is replaced with the UML 1.4 association '''A_representedClassifier_collaboration''' 
+* The UML 1.3 association A_message2_sender is replaced with the UML 1.4 asociation '''A_message_sender''' 
+* The UML 1.3 association A_message4_activator is replaced with the UML 1.4 association '''A_message_activator''' 
+* The UML 1.3 association '''A_receiver_message'''1 is replaced with the UML 1.4 association '''A_receiver_message''' 
+* The UML 1.3 association '''A_argument_stimulus'''1 is replaced with the UML 1.4 association '''A_argument_stimulus''' as unidirectional
+* The UML 1.3 association '''A_receiver_stimulus'''2 is replaced with the UML 1.4 association '''A_receiver_stimulus''' 
+* The UML 1.3 association A_stimulus3_sender is replaced with the UML 1.4 association '''A_stimulus_sender''' 
+* The UML 1.3 association A_state1_entry is replaced with the UML 1.4 association '''A_state_entry''' 
+* The UML 1.3 association A_state2_exit is replaced with the UML 1.4 association '''A_state_exit''' 
+* The UML 1.3 association A_state3_doActivity is replaced with the UML 1.4 association '''A_state_doActivity''' 
+* The UML 1.3 association '''A_base_extend'''2 is replaced with the UML 1.4 association '''A_base_extender''' 
+* The UML 1.3 association A_include2_base is replaced with the UML 1.4 association '''A_include_base''' 
+* The UML 1.3 association '''A_subMachineState_submachine''' is replaced with the UML 1.4 association '''A_submachineState_submachine''' 
+* The UML 1.3 association '''A_include_addition''' is replaced with the UML 1.4 association '''A_includer_addition''' 
+* The UML 1.3 association '''A_modelElement_templateParameter''' is replaced with the UML 1.4 association '''A_template_templateParameter''' 
+* The UML 1.3 association A_modelElement2_templateParameter2 is replaced with the UML 1.4 association '''A_modelElement_templateParameter''' 
+* The UML 1.3 association '''A_defaultElement_templateParameter'''3 is replaced with the UML 1.4 association '''A_template_templateParameter''' 
+* The UML 1.3 association '''A_predecessor_message'''3 is replaced with the UML 1.4 association '''A_predecessor_successor''' 
+* The UML 1.3 association '''A_implementationLocation_residentElement''' is replaced with the UML 1.4 association '''A_container_residentElement''' 
+* The UML 1.3 association '''A_deploymentLocation_resident''' is replaced with the UML 1.4 association '''A_deploymentLocation_deployedComponent''' 
+* The UML 1.3 association '''A_parameter_type''' is replaced with the UML 1.4 association '''A_typedParameter_type''' 
+* The UML 1.3 association '''A_structuralFeature_type''' is replaced with the UML 1.4 association '''A_typedFeature_type''' 
+* The UML 1.3 association A_constrainedElement2_stereotypeConstraint is replaced with the UML 1.4 association '''A_constrainedStereotype_stereotypeConstraint''' 
+* The UML 1.3 association '''A_participant_specification''' is replaced with the UML 1.4 association '''A_specifiedEnd_specification''' 
+* The UML 1.3 association '''A_type_associationEnd''' is replaced with the UML 1.4 association '''A_participant_association''' 
+* The UML 1.3 association '''A_requiredTag_stereotype''' is replaced with the UML 1.4 association '''A_definedTag_owner''' + '''A_modelElement_taggedValue''' 
+* The UML 1.3 reference '''Foundation::Core::ModelElement::binding''' is moved to the UML 1.4 TemplateArgument class. Its handing in the conversion from UMl 1.3 to UML 1.4 is:
+** map the "binding" association of the ModelElement to null, thus suppressing its explicit assigning
+** leave the mapping of '''A_binding_argument''' association handle it
+* The UML 1.3 Reference '''Foundation::Core::Classifier::participant''' is removed.
+* The UML 1.3 TaggedValue.tag attribute is represented in UML 1.4 as ModelElement.name 
+* The UML 1.3 TaggedValue.value (uninterpreted) attribute is represented in UML 1.4 as TaggedValue.dataValue: String[]
+* The UML 1.3 TaggedValue object is represented in UML 1.4 TaggedValue, associated through '''A_type_typedValue''' to a TagDefinition instance.
+* '''The UML 1.3 references, no matter mapped or not, should not be mapped to UML 1.4 as they duplicate the functionality already provided by the associations. Thus, any UML 1.3 references will be mapped to null''':
+** Behavioral_Elements,Collaborations,ClassifierRole,message1
+** Behavioral_Elements,Collaborations,ClassifierRole,message2
+** Behavioral_Elements,Collaborations,Collaboration,representedClassifier
+** Behavioral_Elements,Collaborations,Message,activator
+** Behavioral_Elements,Collaborations,Message,sender
+** Behavioral_Elements,Collaborations,Message,receiver
+** Behavioral_Elements,Collaborations,Message,predecessor
+** Behavioral_Elements,Collaborations,Message,message3
+** Behavioral_Elements,Collaborations,Message,message4
+** Behavioral_Elements,Common_Behavior,Signal,reception
+** Behavioral_Elements,Common_Behavior,Signal,context
+** Behavioral_Elements,Common_Behavior,Signal,sendAction
+** Behavioral_Elements,Common_Behavior,Stimulus,argument
+** Behavioral_Elements,Common_Behavior,Stimulus,sender
+** Behavioral_Elements,Common_Behavior,Stimulus,receiver
+** Behavioral_Elements,State_Machines,StateMachine,subMachineState
+** Behavioral_Elements,State_Machines,State,doActivity
+** Behavioral_Elements,State_Machines,State,entry
+** Behavioral_Elements,State_Machines,State,exit
+** Behavioral_Elements,State_Machines,SubmachineState,submachine
+** Behavioral_Elements,Use_Cases,Extend,base
+** Behavioral_Elements,Use_Cases,Include,addition
+** Behavioral_Elements,Use_Cases,Include,base
+** Behavioral_Elements,Use_Cases,UseCase,extend2
+** Behavioral_Elements,Use_Cases,UseCase,include
+** Behavioral_Elements,Use_Cases,UseCase,include2
+** Foundation,Core,AssociationEnd,type
+** Foundation,Core,AssociationEnd,specification
+** Foundation,Core,Component,deploymentLocation
+** Foundation,Core,Component,residentElement
+** Foundation,Core,ElementResidence,implementationLocation
+** Foundation,Core,ModelElement,supplierDependency
+** Foundation,Core,ModelElement,presentation
+** Foundation,Core,ModelElement,templateParameter3
+** Foundation,Core,ModelElement,binding
+** Foundation,Core,ModelElement,elementResidence
+** Foundation,Core,ModelElement,templateParameter
+** Foundation,Core,ModelElement,templateParameter2
+** Foundation,Core,Node,resident
+** Foundation,Core,Operation,method
+** Foundation,Core,Parameter,type
+** Foundation,Core,StructuralFeature,type
+** Foundation,Core,TemplateParameter,defaultElement
+** Foundation,Core,TemplateParameter,modelElement2
+** Foundation,Extension_Mechanisms,Stereotype,requiredTag
+** Foundation,Extension_Mechanisms,Stereotype,extendedElement
+** Foundation,Extension_Mechanisms,Stereotype,stereotypeConstraint
+* PseudostateKind values mapping:
+** pk_branch -> pk_choice
+** pk_final -> pk_join
+* OrderingKind values mapping:
+** ok_sorted -> ok_ordered
+* VisibilityKind values mapping:
+** no UML 1.3 value for UML 1.4 vk_package
+
+===Operation: Convert UML 1.3 to UML 1.4===
+Use this snippet to convert a UML 1.3 model to UML 1.4 programatically:
+
+  convert = new ConvertUml13ToUml14(sourceUml13Extent);
+  mappings = convert.execute(targetUml14Extent);
+
+Maven dependencies:
+  <dependencies>
+    <dependency>
+      <groupId>net.mdatools</groupId>
+      <artifactId>modelant.conversion.model</artifactId>
+      <version>${revision}</version>
+    </dependency>
+    <dependency>
+      <groupId>net.mdatools</groupId>
+      <artifactId>modelant.uml13.metamodel</artifactId>
+      <version>${revision}</version>
+    </dependency>
+    <dependency>
+      <groupId>net.mdatools</groupId>
+      <artifactId>modelant.uml14.metamodel</artifactId>
+      <version>${revision}</version>
+    </dependency>
+    <dependency>
+      <groupId>net.mdatools</groupId>
+      <artifactId>modelant.core.impl</artifactId>
+      <version>${revision}</version>
+    </dependency>
+    <dependency>
+      <groupId>net.mdatools</groupId>
+      <artifactId>modelant.repository.impl</artifactId>
+      <version>${revision}</version>
+    </dependency>
+  </dependencies>
+
+Note: the repository implementation could be replaced.
+
+===Maven Plugin: Convert UML 1.3 to UML 1.4===
+The goal '''convertUml13ToUml14''' of the '''modelant.conversion.maven.plugin''' converts UML 1.3 models to UML 1.4 as XMI 1.1/1.2 files.
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>net.mdatools</groupId>
+        <artifactId>modelant.conversion.maven.plugin</artifactId>
+        <version>${revision}</version>
+        <executions>
+          <execution>
+            <phase>compile</phase>
+            <goals>
+              <goal>convertUml13ToUml14</goal>
+            </goals>
+            <configuration>
+              <sourceModel>...</sourceModel>
+              <targetModel>...</targetModel>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+;sourceModel:the path to the source UML 1.3 model in XMI 1.1/1.2 format
+;targetModel:the path to the target UML 1.4 model in XMI 1.2 format to create
+
+=Usage=
+
+==Generate default Templates for a meta-model in ModelAnt==
+
+
+==Generate code from a model in ModelAnt==
+
+
+= Procedures =
+== Java Setup Procedure for Windows ==
+In Control Panel \ System \ Advanced \ Environment Variables define the global variable:
+  JAVA_HOME=C:\'''PROGRA~1'''\Java\jdk1.8.0_172\
+Note that the '''\Program Files''' directory is referred using its 8:3 file name, '''excluding any spaces in the path'''.
+
+== Eclipse Setup Procedure for Windows ==
+As of http://wiki.eclipse.org/Eclipse.ini Eclipse uses the PATH to search the JVM to run. In Windows the path to the default installation of JAVA executable contains a space, '''which causes problems in resolving Maven dependencies referring ${java.home}''' in Eclipse environment. Therefore it is needed to set the path to JAVA using the 8:3 file names:
+* Edit '''eclipse.ini''' file in the Eclipe's root directory:
+* Add before the '''-vmargs''' line the contents:
+  -vm
+  C:\'''PROGRA~1'''\Java\jdk1.8.0_172\bin\javaw.exe
+where the path is an example of the 8:3 reference to the javaw.exe of of the JVM to use.
+
+== Maven Setup Procedure for Windows ==
+* Install Maven in a directory
+* Set the environment variable:
+  M2_HOME = <Maven installation directory in '''8:3 name format'''>
+* Include in the environment PATH:
+  PATH=%M2_HOME%\bin;%PATH%
+* Edit the %M2_HOME%\bin\mvn.cmd file (Windows) and include
+;; '''after''' the line 
+  @setlocal
+;; '''before''' the line
+  set ERROR_CODE=0
+;; the lines:
+  if "%DEBUG_PORT%" == "" set DEBUG_PORT=8000
+  if "%DEBUG_SUSPEND%" == "" set DEBUG_SUSPEND=n
+  set MAVEN_DEBUG_OPTS=-Xdebug -Xrunjdwp:transport=dt_socket,server=y,suspend=%DEBUG_SUSPEND%,address=%DEBUG_PORT%
+
+== Compile and Deploy Skipping tests ==
+Facts:
+* The test of the API package are specifications of the API and black-box tests of any implementation (IMPL) behind the API.
+* While compiling the API tests, there is no implementation yet, so these tests fail.
+* Maven complains when test-scoped dependencies establish cyclic graph.
+* The failed API tests block publishing the API, which fails the compilation of the IMPL module.
+* Moving the API tests into the IMPL module degrades them to control of a single implementation. 
+
+Therefore:
+* Extracted is a separate '''test''' module to be processed last.
+* All integration/API tests are moved there, while keeping the unit tests in the modules.
+* The '''test''' module does not contain actual implementation (only tests).
+
+Thus, run as '''separate commands''':
+* In the components projects:
+    mvn clean deploy
+* In the integration test project:
+    mvn test
+* Or just in the common root project:
+    mvn install
+== Install, Skip Tests ==
+https://maven.apache.org/surefire/maven-surefire-plugin/examples/skipping-tests.html
+
+* Skip running the tests, but compile them:
+  mvn install -DskipTests
+
+* Skip even compiling the tests:
+  mvn install -Dmaven.test.skip=true
+
+==Debug a Test ==
+The default in Modelant project is Maven to run the tests in a dedicated JVM. The control on the debug port and suspend of that JVM is done through the POM properties:
+  DEBUG_PORT (default: 7000)
+  DEBUG_SUSPEND (default: n)
+Usage:
+  mvn test -DDEBUG_SUSPEND=y
+
+==Debug a Maven Plugin ==
+Maven runs the plugins in the same JVM that runs Maven. According to the setup procedure, the control of the Maven JVM is done through the OS environment variables:
+  DEBUG_PORT (default: 8000)
+  DEBUG_SUSPEND (default: n)
+Usage:
+  set DEBUG_SUSPEND=y
+  mvn test
+
+== Publishing an archetype ==
+Implemented following the process in 
+* https://maven.apache.org/archetype/maven-archetype-plugin/advanced-usage.html
+* https://maven.apache.org/archetype/maven-archetype-plugin/specification/archetype-metadata.html
+* https://maven.apache.org/archetype/archetype-models/archetype-descriptor/archetype-descriptor.html
+
+  mvn clean install archetype:update-local-catalog
